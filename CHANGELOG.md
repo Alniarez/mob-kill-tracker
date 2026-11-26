@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.10
+
+- Updated UI library (AlnUI 4)
+
 ## 1.3.9
 
 - Milestones changes for Forever
