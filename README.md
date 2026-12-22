@@ -12,11 +12,11 @@ Kill counts are colored by how many there are:
 | Purple | 800 | 250 |
 | Orange | 2000 | 600 |
 
-Since Midnight it only works in the outdoor world.
+Since Midnight, inside dungeons and raids it only counts bosses: every boss your group beats, whoever got the killing blow.
 
 ## Commands
 
-- `/mkt list` - Kill list window
+- `/mkt list` - Kill list window (search by mob name or NPC ID)
 - `/mkt delete all` - Delete all characters' data
 - `/mkt delete character` - Delete this character's data
 - `/mkt delete target` - Delete your target's data

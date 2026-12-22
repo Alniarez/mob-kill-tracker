@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.11
+
+- Counts boss kills in dungeons and raids
+- Search box in the kill list
+
 ## 1.4.10
 
 - Updated UI library (AlnUI 4)

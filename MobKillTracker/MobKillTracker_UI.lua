@@ -7,6 +7,7 @@ local selectedCharKey  -- nil = current logged-in character
 local charDropdown     -- nil on clients without the native dropdown
 local sortKey          -- "name", "mine", "total", or nil for the default order
 local sortAscending    = false
+local searchText       = ""  -- lower case; "" shows every mob
 
 --------------------------------------------------
 -- Main frame
@@ -28,6 +29,28 @@ local frame = AlnUI:CreateDialog({
 })
 
 --------------------------------------------------
+-- Search box
+--------------------------------------------------
+
+-- Filters the list by mob name, or by NPC ID when it's a number
+local search
+if C_XMLUtil and C_XMLUtil.GetTemplateInfo and C_XMLUtil.GetTemplateInfo("SearchBoxTemplate") then
+    search = CreateFrame("EditBox", nil, frame, "SearchBoxTemplate")
+    search:SetHeight(20)
+    search:SetAutoFocus(false)
+else
+    search = AlnUI:CreateEditBox(frame)
+end
+search:SetPoint("TOPLEFT", 28, -38)
+search:SetPoint("TOPRIGHT", -26, -38)
+search:HookScript("OnTextChanged", function(self)
+    local text = strtrim(self:GetText() or ""):lower()
+    if text == searchText then return end
+    searchText = text
+    UpdateList()
+end)
+
+--------------------------------------------------
 -- Column headers
 --------------------------------------------------
 
@@ -36,7 +59,7 @@ local frame = AlnUI:CreateDialog({
 -- columns follow the window size.
 -- right = 40: the list's 36 inset for the scroll bar + the rows' 4
 AlnUI:CreateSortHeader(frame, {
-    x = 24, y = -44, right = 40,
+    x = 24, y = -66, right = 40,
     onSort = function(key, ascending)
         sortKey, sortAscending = key, ascending == true
         UpdateList()
@@ -47,7 +70,7 @@ AlnUI:CreateSortHeader(frame, {
     { text = "Total",     key = "total", width = 86,   justify = "RIGHT", gap = 6 },
 })
 
-AlnUI:CreateSeparator(frame, { y = -60, x1 = 18, x2 = -18 })
+AlnUI:CreateSeparator(frame, { y = -82, x1 = 18, x2 = -18 })
 
 --------------------------------------------------
 -- Kill list
@@ -60,7 +83,7 @@ local function RowTooltip(row)
 end
 
 local list = AlnUI:CreateScrollList(frame, {
-    x1 = 18,  y1 = -64,
+    x1 = 18,  y1 = -86,
     x2 = -36, y2 = 56,
     rowHeight = 22,
     x         = 6,
@@ -123,12 +146,15 @@ local function GetSortedMobs()
         and MobKillTrackerDB.characters[charKey].kills)
         or {}
 
+    local searchID = tonumber(searchText)
     local result = {}
     for npcID, total in pairs(MobKillTrackerDB.total) do
-        if total > 0 then
+        local name = MobKillTrackerDB.names[npcID] or ("NPC #" .. npcID)
+        if total > 0 and (searchText == "" or npcID == searchID
+                or name:lower():find(searchText, 1, true)) then
             table.insert(result, {
                 npcID = npcID,
-                name  = MobKillTrackerDB.names[npcID] or ("NPC #" .. npcID),
+                name  = name,
                 total = total,
                 mine  = charKills[npcID] or 0,
             })

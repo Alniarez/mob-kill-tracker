@@ -1,2 +1,2 @@
-- TOC update
-- Tainted menu fix
+- Boss kills in dungeons are counted
+- Search box in the kill list

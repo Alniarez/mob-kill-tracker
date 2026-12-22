@@ -55,12 +55,18 @@ local function GetNPCNameFromGUID(guid)
 		return nil
 	end
 
+	-- in instances a unit's GUID and name can be secret, and comparing one raises
 	local function GetNameIfMatch(unit)
-		if UnitExists(unit) and UnitGUID(unit) == guid then
-			local name = UnitName(unit)
-			if name and name ~= "" then
-				return name
-			end
+		if not UnitExists(unit) then
+			return nil
+		end
+		local unitGUID = UnitGUID(unit)
+		if not unitGUID or issecretvalue(unitGUID) or unitGUID ~= guid then
+			return nil
+		end
+		local name = UnitName(unit)
+		if name and not issecretvalue(name) and name ~= "" then
+			return name
 		end
 	end
 
@@ -198,22 +204,13 @@ local function Prune()
 	end
 end
 
-local function RecordKill(guid, source)
-	if not guid or issecretvalue(guid) or counted[guid] then
-		return
-	end
+-- a boss's kill can come both as a killing blow and from ENCOUNTER_END
+local BOSS_SAME_KILL_SEC = 15
+local bossAt = {} -- npcID -> when ENCOUNTER_END counted it
+local blowAt = {} -- npcID -> when a killing blow counted it inside an instance
 
-	local npcID = GetNPCIDFromGUID(guid)
-	if not npcID then
-		return
-	end
-
-	counted[guid] = true
-	local fought = engaged[guid]
-	engaged[guid] = nil
-	claimable[guid] = nil
-	local targetGUID = guid
-
+---Adds one kill of npcID, and its name when known.
+local function CountKill(npcID, name, source)
 	SessionKills[npcID] = (SessionKills[npcID] or 0) + 1
 
 	local total = MobKillTrackerDB.total
@@ -223,10 +220,6 @@ local function RecordKill(guid, source)
 	charKills[npcID] = (charKills[npcID] or 0) + 1
 
 	-- Best-effort name catalog ------------------------------
-	-- the corpse may be gone from every unit token by now, so fall back to the
-	-- name seen while fighting it
-	local name = GetNPCNameFromGUID(targetGUID) or (fought and fought.name)
-
 	local names = MobKillTrackerDB.names
 	local existing = names[npcID]
 
@@ -244,6 +237,88 @@ local function RecordKill(guid, source)
 				displayName, npcID, SessionKills[npcID], charKills[npcID], total[npcID], source
 			)
 		)
+	end
+end
+
+---Whether at is a moment ago.
+local function Recent(at)
+	return at ~= nil and GetTime() - at <= BOSS_SAME_KILL_SEC
+end
+
+local function RecordKill(guid, source)
+	if not guid or issecretvalue(guid) or counted[guid] then
+		return
+	end
+
+	local npcID = GetNPCIDFromGUID(guid)
+	if not npcID then
+		return
+	end
+
+	counted[guid] = true
+	local fought = engaged[guid]
+	engaged[guid] = nil
+	claimable[guid] = nil
+	if InInstance() then
+		-- ENCOUNTER_END already counted it
+		if Recent(bossAt[npcID]) then
+			DebugPrint(("Killing blow on boss %d skipped, already counted from its encounter."):format(npcID))
+			return
+		end
+		blowAt[npcID] = GetTime()
+	end
+
+	-- the corpse may be gone from every unit token by now, so fall back to the
+	-- name seen while fighting it
+	CountKill(npcID, GetNPCNameFromGUID(guid) or (fought and fought.name), source)
+end
+
+-- Inside instances the killing blow's GUID is secret, so only bosses count
+-- there: ENCOUNTER_END names each boss of a won encounter by creature ID.
+
+---A readable plain value, or nil.
+local function Plain(value)
+	if value == nil or issecretvalue(value) then
+		return nil
+	end
+	return value
+end
+
+---A value for the debug log: "secret" when hidden.
+local function Shown(value)
+	if value ~= nil and issecretvalue(value) then
+		return "secret"
+	end
+	return tostring(value)
+end
+
+local function OnEncounterEnd(encounterID, encounterName, success, units)
+	if DEBUG then
+		DebugPrint(("ENCOUNTER_END %s (%s): success %s, %s bosses, in instance %s"):format(
+			Shown(encounterName), Shown(encounterID), Shown(success),
+			type(Plain(units)) == "table" and #units or Shown(units), tostring(InInstance())))
+	end
+	if not InInstance() or Plain(success) ~= 1 or type(Plain(units)) ~= "table" then
+		DebugPrint("Encounter not counted: outside an instance, not won, or no bosses listed.")
+		return
+	end
+	for _, unit in ipairs(units) do
+		local npcID = Plain(unit.creatureID)
+		local health = Plain(unit.remainingHealthPercent)
+		local name = Plain(unit.creatureName)
+		local about = ("%s (%s, %s%% health)"):format(Shown(unit.creatureName), Shown(unit.creatureID),
+			Shown(unit.remainingHealthPercent))
+		if type(npcID) ~= "number" or npcID <= 0 then
+			DebugPrint("Boss not counted, no creature ID: " .. about)
+		elseif health ~= nil and health > 0 then
+			-- a boss of the encounter that left before the end isn't a kill
+			DebugPrint("Boss not counted, still alive: " .. about)
+		elseif Recent(blowAt[npcID]) then
+			DebugPrint("Boss already counted from its killing blow: " .. about)
+		else
+			bossAt[npcID] = GetTime()
+			CountKill(npcID, name, "boss")
+		end
 	end
 end
 
@@ -507,11 +582,15 @@ local function OnEvent(_, event, ...)
 		SafeRegister("UNIT_TARGET", "pet")
 		SafeRegister("LOOT_READY")
 		SafeRegister("LOOT_OPENED")
+		SafeRegister("ENCOUNTER_END")
 	elseif event == "PARTY_KILL" then
 		local _, targetGUID = ...
 		RecordKill(targetGUID, "killing blow")
 	elseif event == "LOOT_READY" or event == "LOOT_OPENED" then
 		OnLoot()
+	elseif event == "ENCOUNTER_END" then
+		local encounterID, encounterName, _, _, success, units = ...
+		OnEncounterEnd(encounterID, encounterName, success, units)
 	elseif InInstance() then
 		-- the payloads below are secret in instances
 		return
