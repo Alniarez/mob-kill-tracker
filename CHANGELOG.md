@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.13
+
+- TOC update
+
 ## 1.3.12
 
 - Counts boss kills in dungeons and raids

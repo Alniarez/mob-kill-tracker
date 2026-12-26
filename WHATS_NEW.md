@@ -1,2 +1,1 @@
-- Boss kills in dungeons are counted
-- Search box in the kill list
+- TOC update
